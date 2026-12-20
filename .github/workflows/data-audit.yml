@@ -1,4 +1,5 @@
 name: Data audit
+# Triggered on push so fixes are tested on the latest commit
 
 on:
   push:
