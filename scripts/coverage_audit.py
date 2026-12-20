@@ -13,7 +13,11 @@ fixtures=frame("fixtures"); leagues=frame("leagues"); teams=frame("teams"); stat
 fixtures["date"]=pd.to_datetime(fixtures["date_utc"],errors="coerce",utc=True)
 fixtures["match_day"]=fixtures.date.dt.strftime("%Y-%m-%d")
 played=fixtures[fixtures["is_played"].fillna(False)].copy()
-played["season_start"]=played.date.dt.year-(played.date.dt.month<7).astype(int)
+# European top-five leagues use an August-to-July season boundary.
+# July fixtures (notably COVID-delayed 2019/20 matches) belong to the season
+# that started the previous August, not to the following season.
+season_start_month=played.league_id.map({1:8,5:8,7:8,9:8,11:8}).fillna(7)
+played["season_start"]=played.date.dt.year-(played.date.dt.month<season_start_month).astype(int)
 played["season"]=played.season_start.astype("Int64").astype(str)+"/"+(played.season_start+1).astype("Int64").astype(str)
 team_key=next((c for c in ["id","team_id"] if c in teams),None)
 team_name_key=next((c for c in ["name","team_name"] if c in teams),None)
