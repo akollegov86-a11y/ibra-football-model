@@ -214,31 +214,56 @@ if not cross_pairs_df.empty:
  ).reset_index().sort_values("duplicate_groups",ascending=False)
  pair_summary["league_names"]=pair_summary.league_pair.map(
   lambda z:" / ".join(str(league_lookup.get(int(i),{}).get("country"))+" "+str(league_lookup.get(int(i),{}).get("name")) for i in z.split("|")))
- # Quantify whether cross-league duplicates are mirrored between the CSV and
- # Parquet source partitions. This distinguishes likely source-mapping errors
- # from genuine same-day fixtures and prevents unsafe blanket deduplication.
+ # Preserve row-level provenance. The previous version aggregated unique flag values
+ # and then tested for both True and False inside each column, which could not
+ # distinguish the actual source pattern and labelled nearly everything manual_review.
  source_audit=[]
+ provenance_rows=[]
  for pair, group in cross_pairs_df.groupby("league_pair"):
-  patterns={}
+  fixture_ids=set()
   score_conflicts=0
   for _, row in group.iterrows():
-   flags=json.loads(row["source_flags"]) if isinstance(row["source_flags"],str) else {}
-   csv_flags=flags.get("in_csv",[])
-   pq_flags=flags.get("in_pq",[])
-   pattern="csv_only_vs_pq_only" if ("True" in csv_flags and "False" in csv_flags and "True" in pq_flags and "False" in pq_flags) else "other"
-   patterns[pattern]=patterns.get(pattern,0)+1
+   ids=[int(z) for z in str(row["fixture_ids"]).split("|") if z]
+   fixture_ids.update(ids)
    scores=ast.literal_eval(row["scores"]) if isinstance(row["scores"],str) else []
    if len({tuple(x) for x in scores})>1: score_conflicts+=1
+  rows=dup_df[dup_df.id.isin(fixture_ids)].copy()
+  per_league=[]
+  for lid, lg in rows.groupby("league_id"):
+   per_league.append({
+    "league_id":int(lid),
+    "league":str(league_lookup.get(int(lid),{}).get("name")),
+    "country":str(league_lookup.get(int(lid),{}).get("country")),
+    "fixture_rows":int(len(lg)),
+    "in_csv_true":int(lg.in_csv.fillna(False).astype(bool).sum()) if "in_csv" in lg else None,
+    "in_pq_true":int(lg.in_pq.fillna(False).astype(bool).sum()) if "in_pq" in lg else None,
+    "merged_rows_zero":int((pd.to_numeric(lg.merged_rows,errors="coerce")==0).sum()) if "merged_rows" in lg else None,
+    "merged_football_data_true":int(lg.merged_football_data.fillna(False).astype(bool).sum()) if "merged_football_data" in lg else None,
+    "unique_teams":int(pd.concat([lg.home_team_id,lg.away_team_id]).nunique()),
+    "team_samples":sorted(set(lg.home_team.dropna().astype(str))|set(lg.away_team.dropna().astype(str)))[:12]
+   })
   source_audit.append({
    "league_pair":pair,
    "league_names":" / ".join(str(league_lookup.get(int(i),{}).get("country"))+" "+str(league_lookup.get(int(i),{}).get("name")) for i in pair.split("|")),
    "duplicate_groups":int(len(group)),
    "score_conflict_groups":int(score_conflicts),
-   "csv_vs_parquet_partition_groups":int(patterns.get("csv_only_vs_pq_only",0)),
-   "other_source_pattern_groups":int(patterns.get("other",0)),
-   "assessment":"investigate_league_mapping" if patterns.get("csv_only_vs_pq_only",0)==len(group) and score_conflicts==0 else "manual_review"
+   "date_min":str(group.date_utc.min()),
+   "date_max":str(group.date_utc.max()),
+   "source_provenance_by_league":json.dumps(per_league,ensure_ascii=False),
+   "assessment":"critical_cross_league_identity_collision"
   })
+  for _, rr in rows.iterrows():
+   provenance_rows.append({
+    "league_pair":pair,"fixture_id":int(rr.id),"date_utc":rr.date_utc,
+    "league_id":int(rr.league_id),"league_name":rr.get("league_name"),
+    "league_country":rr.get("league_country"),"home_team":rr.get("home_team"),
+    "away_team":rr.get("away_team"),"home_team_id":int(rr.home_team_id),
+    "away_team_id":int(rr.away_team_id),"goals_home":rr.goals_home,
+    "goals_away":rr.goals_away,"in_csv":rr.get("in_csv"),"in_pq":rr.get("in_pq"),
+    "merged_rows":rr.get("merged_rows"),"merged_football_data":rr.get("merged_football_data")
+   })
  pd.DataFrame(source_audit).sort_values("duplicate_groups",ascending=False).to_csv(OUT/"cross_league_mapping_audit.csv",index=False)
+ pd.DataFrame(provenance_rows).to_csv(OUT/"cross_league_fixture_provenance.csv",index=False)
  pair_summary.to_csv(OUT/"cross_league_pair_summary.csv",index=False)
  cross_pairs_df.to_csv(OUT/"cross_league_pair_examples.csv",index=False)
 
