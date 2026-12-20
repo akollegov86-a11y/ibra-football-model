@@ -18,6 +18,10 @@ played=fixtures[fixtures["is_played"].fillna(False)].copy()
 # that started the previous August, not to the following season.
 season_start_month=played.league_id.map({1:8,5:8,7:8,9:8,11:8}).fillna(7)
 played["season_start"]=played.date.dt.year-(played.date.dt.month<season_start_month).astype(int)
+# Serie A's COVID-delayed 2019/20 season finished on 2 August 2020.
+# Its final ten fixtures must not be moved into 2020/21 by a simple August boundary.
+serie_a_covid_final=played.league_id.eq(7) & played.date.dt.strftime("%Y-%m-%d").isin(["2020-08-01","2020-08-02"])
+played.loc[serie_a_covid_final,"season_start"]=2019
 played["season"]=played.season_start.astype("Int64").astype(str)+"/"+(played.season_start+1).astype("Int64").astype(str)
 team_key=next((c for c in ["id","team_id"] if c in teams),None)
 team_name_key=next((c for c in ["name","team_name"] if c in teams),None)
@@ -122,7 +126,45 @@ for (lid,a,b),items in alias_pair_groups.items():
   "max_jaccard":max(x["signature_jaccard"] for x in items),
   "review_priority":"high" if exact>=2 else ("medium" if exact==1 else "manual_review")
  })
+
 team_alias_pair_summary.sort(key=lambda x:(x["review_priority"]!="high",-x["exact_seasons"],-x["total_shared_signatures"]))
+
+# Build a conservative canonical team map from repeated schedule evidence.
+# Automatic candidates require at least one fully identical season schedule,
+# at least 30 shared signatures, and mean Jaccard >= 0.99.
+canonical_team_id={}
+for x in team_alias_pair_summary:
+ if x["exact_seasons"]>=1 and x["total_shared_signatures"]>=30 and x["mean_jaccard"]>=0.99:
+  canonical_team_id[int(x["team_b_id"])]=int(x["team_a_id"])
+
+canonical_season_diagnostics=[]
+canonical_rows=[]
+for lid,label in TARGET.items():
+ lg=played[played.league_id==lid].copy()
+ lg["canonical_home_id"]=lg.home_team_id.map(lambda z:canonical_team_id.get(int(z),int(z)) if pd.notna(z) else z)
+ lg["canonical_away_id"]=lg.away_team_id.map(lambda z:canonical_team_id.get(int(z),int(z)) if pd.notna(z) else z)
+ for season,s in lg.groupby("season"):
+  key=["match_day","canonical_home_id","canonical_away_id"]
+  duplicate_mask=s.duplicated(key,keep=False)
+  unique=s.drop_duplicates(key,keep="first")
+  appearances=pd.concat([unique.canonical_home_id,unique.canonical_away_id]).value_counts()
+  candidate_extra=[{"team_id":int(t),"team":team_map.get(int(t),str(t)),"matches":int(n)}
+                   for t,n in appearances.items() if n<=2]
+  canonical_season_diagnostics.append({
+   "league_id":lid,"league":label,"season":str(season),
+   "raw_fixture_rows":int(len(s)),"canonical_unique_fixtures":int(len(unique)),
+   "alias_duplicate_rows":int(duplicate_mask.sum()),
+   "alias_duplicate_groups":int(s.loc[duplicate_mask].groupby(key,dropna=False).ngroups),
+   "canonical_team_count":int(len(appearances)),
+   "min_team_appearances":int(appearances.min()) if len(appearances) else None,
+   "max_team_appearances":int(appearances.max()) if len(appearances) else None,
+   "teams_with_1_or_2_appearances":candidate_extra
+  })
+  if duplicate_mask.any():
+   dup=s.loc[duplicate_mask].copy()
+   dup["league"]=label; dup["season"]=str(season)
+   canonical_rows.append(dup)
+
 
 counts=played.groupby("league_id").size().sort_values(ascending=False).head(120)
 top=[{"league_id":int(lid),"matches":int(n),**league_lookup.get(int(lid),{})} for lid,n in counts.items()]
@@ -169,6 +211,9 @@ if not cross_pairs_df.empty:
 
 pd.DataFrame(alias_candidates).to_csv(OUT/"team_alias_season_evidence.csv",index=False)
 pd.DataFrame(team_alias_pair_summary).to_csv(OUT/"team_alias_pair_summary.csv",index=False)
+pd.DataFrame(canonical_season_diagnostics).to_csv(OUT/"canonical_season_diagnostics.csv",index=False)
+if canonical_rows:
+ pd.concat(canonical_rows,ignore_index=True).to_csv(OUT/"team_alias_duplicate_fixtures.csv",index=False)
 pd.DataFrame(anomaly_fixtures).to_csv(OUT/"top5_anomaly_fixtures.csv",index=False)
 
 # Match-level detail for all recent top-five seasons allows schedule-level review
@@ -192,7 +237,9 @@ report={"fixtures_total":int(len(fixtures)),"played_total":int(len(played)),
  "duplicate_samples":dup_groups[:250],"league_metadata":leagues.where(pd.notna(leagues),None).to_dict("records"),
  "top_120_played_leagues":top,"top5_season_diagnostics":season_diag,
  "anomaly_season_fixtures":anomaly_fixtures,"team_name_collisions":team_name_collisions,
- "team_alias_candidates":alias_candidates,"team_alias_pair_summary":team_alias_pair_summary,"match_stats_rows":int(len(stats)),
+ "team_alias_candidates":alias_candidates,"team_alias_pair_summary":team_alias_pair_summary,
+ "canonical_team_id_map":{str(k):int(v) for k,v in canonical_team_id.items()},
+ "canonical_season_diagnostics":canonical_season_diagnostics,"match_stats_rows":int(len(stats)),
  "match_stats_duplicate_fixture_ids":int(stats.fixture_id.duplicated().sum()),
  "played_missing_scores":int(played[["goals_home","goals_away"]].isna().any(axis=1).sum())}
 (OUT/"coverage_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,default=str),encoding="utf-8")
