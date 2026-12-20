@@ -214,6 +214,62 @@ suspect_cols=[c for c in ["id","date_utc","league_id","home_team_id","away_team_
     "goals_home","goals_away","status","status_norm","is_played","in_csv","in_pq","merged_rows","merged_football_data"] if c in suspect]
 suspect[suspect_cols].to_csv(OUT/"suspect_league_all_fixtures.csv",index=False)
 
+# Expand suspicious league profiles to the team and season level.
+# This helps separate legitimate league membership from cross-league contamination.
+team_rows = []
+for side, id_col, name_col in [
+    ("home", "home_team_id", "home_team_name"),
+    ("away", "away_team_id", "away_team_name")
+]:
+    part = suspect[["league_id", "date_utc", id_col, name_col, "in_csv", "in_pq",
+                    "merged_rows", "merged_football_data"]].copy()
+    part = part.rename(columns={id_col: "team_id", name_col: "team_name"})
+    part["side"] = side
+    team_rows.append(part)
+suspect_team_rows = pd.concat(team_rows, ignore_index=True)
+suspect_team_rows["date"] = pd.to_datetime(suspect_team_rows["date_utc"], errors="coerce", utc=True)
+team_profiles = []
+for (lid, tid), g in suspect_team_rows.groupby(["league_id", "team_id"], dropna=False):
+    team_profiles.append({
+        "league_id": int(lid),
+        "league_name": league_lookup.get(int(lid), {}).get("name"),
+        "league_country": league_lookup.get(int(lid), {}).get("country"),
+        "team_id": int(tid) if pd.notna(tid) else None,
+        "team_name": str(g.team_name.dropna().iloc[0]) if g.team_name.notna().any() else None,
+        "appearances": int(len(g)),
+        "home_appearances": int((g.side == "home").sum()),
+        "away_appearances": int((g.side == "away").sum()),
+        "date_min": str(g.date.min()),
+        "date_max": str(g.date.max()),
+        "in_csv_true": int(g.in_csv.fillna(False).astype(bool).sum()),
+        "in_pq_true": int(g.in_pq.fillna(False).astype(bool).sum()),
+        "merged_rows_zero": int((pd.to_numeric(g.merged_rows, errors="coerce") == 0).sum()),
+        "merged_football_data_true": int(g.merged_football_data.fillna(False).astype(bool).sum())
+    })
+pd.DataFrame(team_profiles).sort_values(["league_id", "appearances"], ascending=[True, False]).to_csv(
+    OUT/"suspect_league_team_profiles.csv", index=False
+)
+
+suspect["season_year"] = pd.to_datetime(suspect.date_utc, errors="coerce", utc=True).dt.year
+season_profiles = []
+for (lid, year), g in suspect.groupby(["league_id", "season_year"], dropna=False):
+    season_profiles.append({
+        "league_id": int(lid),
+        "league_name": league_lookup.get(int(lid), {}).get("name"),
+        "league_country": league_lookup.get(int(lid), {}).get("country"),
+        "calendar_year": int(year) if pd.notna(year) else None,
+        "fixture_rows": int(len(g)),
+        "played_rows": int(g.is_played.fillna(False).sum()) if "is_played" in g else None,
+        "unique_teams": int(pd.concat([g.home_team_id, g.away_team_id]).nunique()),
+        "in_csv_true": int(g.in_csv.fillna(False).astype(bool).sum()),
+        "in_pq_true": int(g.in_pq.fillna(False).astype(bool).sum()),
+        "merged_rows_zero": int((pd.to_numeric(g.merged_rows, errors="coerce") == 0).sum()),
+        "merged_football_data_true": int(g.merged_football_data.fillna(False).astype(bool).sum())
+    })
+pd.DataFrame(season_profiles).sort_values(["league_id", "calendar_year"]).to_csv(
+    OUT/"suspect_league_season_profiles.csv", index=False
+)
+
 dup_df=fixtures.loc[dup_mask].copy()
 dup_df["home_team"]=dup_df.home_team_id.map(team_map)
 dup_df["away_team"]=dup_df.away_team_id.map(team_map)
