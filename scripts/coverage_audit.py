@@ -132,6 +132,56 @@ for x in dup_groups:
  for i in range(len(ids)):
   for j in range(i+1,len(ids)):
    k=f"{ids[i]}|{ids[j]}"; pairs[k]=pairs.get(k,0)+1
+
+# Export complete review tables instead of relying on a small JSON sample.
+# These files are diagnostic only: no fixtures or teams are deleted or merged.
+dup_df=fixtures.loc[dup_mask].copy()
+dup_df["home_team"]=dup_df.home_team_id.map(team_map)
+dup_df["away_team"]=dup_df.away_team_id.map(team_map)
+dup_df["league_name"]=dup_df.league_id.map(lambda x: league_lookup.get(int(x),{}).get("name") if pd.notna(x) else None)
+dup_df["league_country"]=dup_df.league_id.map(lambda x: league_lookup.get(int(x),{}).get("country") if pd.notna(x) else None)
+dup_df.to_csv(OUT/"duplicate_fixture_rows.csv",index=False)
+
+dup_groups_df=pd.DataFrame(dup_groups)
+dup_groups_df.to_csv(OUT/"duplicate_fixture_groups.csv",index=False)
+cross_df=pd.DataFrame([x for x in dup_groups if len(x["league_ids"])>1])
+cross_df.to_csv(OUT/"cross_league_duplicate_groups.csv",index=False)
+
+cross_pair_rows=[]
+for x in dup_groups:
+ if len(x["league_ids"])>1:
+  ids=x["league_ids"]
+  pair="|".join(map(str,ids))
+  cross_pair_rows.append({"league_pair":pair,"date_utc":x["date_utc"],"home":x["home"],"away":x["away"],
+   "fixture_ids":"|".join(map(str,x["fixture_ids"])),"scores":str(x["scores"]),
+   "source_flags":json.dumps(x["source_flags"],ensure_ascii=False)})
+cross_pairs_df=pd.DataFrame(cross_pair_rows)
+if not cross_pairs_df.empty:
+ pair_summary=cross_pairs_df.groupby("league_pair").agg(
+  duplicate_groups=("league_pair","size"),
+  distinct_dates=("date_utc","nunique"),
+  distinct_home_away=("home","nunique")
+ ).reset_index().sort_values("duplicate_groups",ascending=False)
+ pair_summary["league_names"]=pair_summary.league_pair.map(
+  lambda z:" / ".join(str(league_lookup.get(int(i),{}).get("country"))+" "+str(league_lookup.get(int(i),{}).get("name")) for i in z.split("|")))
+ pair_summary.to_csv(OUT/"cross_league_pair_summary.csv",index=False)
+ cross_pairs_df.to_csv(OUT/"cross_league_pair_examples.csv",index=False)
+
+pd.DataFrame(alias_candidates).to_csv(OUT/"team_alias_season_evidence.csv",index=False)
+pd.DataFrame(team_alias_pair_summary).to_csv(OUT/"team_alias_pair_summary.csv",index=False)
+pd.DataFrame(anomaly_fixtures).to_csv(OUT/"top5_anomaly_fixtures.csv",index=False)
+
+# Match-level detail for all recent top-five seasons allows schedule-level review
+# of over-counts, repeated pairings and source provenance.
+detail_cols=[c for c in ["id","date_utc","match_day","league_id","home_team_id","away_team_id",
+ "goals_home","goals_away","status_norm","in_csv","in_pq","merged_rows",
+ "merged_football_data","_merge"] if c in ps]
+top5_details=ps[(ps.league_id.isin(TARGET)) & (ps.season>="2018/2019")][detail_cols].copy()
+top5_details["league"]=top5_details.league_id.map(TARGET)
+top5_details["home_team"]=top5_details.home_team_id.map(team_map)
+top5_details["away_team"]=top5_details.away_team_id.map(team_map)
+top5_details.to_csv(OUT/"top5_season_match_details.csv",index=False)
+
 report={"fixtures_total":int(len(fixtures)),"played_total":int(len(played)),
  "played_date_min":str(played.date.min()),"played_date_max":str(played.date.max()),
  "fixture_id_duplicates":int(fixtures.id.duplicated().sum()),
