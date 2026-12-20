@@ -40,6 +40,7 @@ stats_small=stats[stats_cols].drop_duplicates("fixture_id")
 ps=played.merge(stats_small,left_on="id",right_on="fixture_id",how="left",indicator=True)
 
 season_diag=[]
+anomaly_fixtures=[]
 for lid,label in TARGET.items():
  g=ps[ps.league_id==lid].copy()
  for season,s in g.groupby("season"):
@@ -61,14 +62,29 @@ for lid,label in TARGET.items():
    "shots_home_pct":round(100*s.home_shots_total.notna().mean(),1) if "home_shots_total" in s else None,
    "xg_both_pct":round(100*(s.home_xg.notna()&s.away_xg.notna()).mean(),1) if "home_xg" in s else None
   })
+  # Export every fixture in suspicious recent seasons, so anomalies can be traced to exact records.
+  if str(season)>="2018/2019" and (len(s) not in (306,308,342,344,380) or len(teams_in) not in (18,20)):
+   cols=[c for c in ["id","date_utc","league_id","home_team_id","away_team_id","goals_home","goals_away","status_norm","in_csv","in_pq","merged_rows","merged_football_data"] if c in s]
+   for _,row in s[cols].iterrows():
+    rec=row.where(pd.notna(row),None).to_dict()
+    rec["league"]=label
+    rec["home_team"]=team_map.get(rec.get("home_team_id"),str(rec.get("home_team_id")))
+    rec["away_team"]=team_map.get(rec.get("away_team_id"),str(rec.get("away_team_id")))
+    rec["season"]=str(season)
+    anomaly_fixtures.append(rec)
 
-# League IDs with most played rows and full metadata.
+# Team IDs with identical normalized display names can split one real club into multiple teams.
+name_groups={}
+for tid,name in team_map.items():
+ norm=" ".join(str(name).lower().replace(".","").split())
+ name_groups.setdefault(norm,[]).append({"team_id":int(tid),"name":str(name)})
+team_name_collisions=[v for v in name_groups.values() if len(v)>1]
+
 counts=played.groupby("league_id").size().sort_values(ascending=False).head(120)
 top=[]
 for lid,n in counts.items():
  top.append({"league_id":int(lid),"matches":int(n),**league_lookup.get(int(lid),{})})
 
-# Cross-league overlaps summarized by ID and metadata.
 pairs={}
 for x in dup_groups:
  ids=x["league_ids"]
@@ -88,9 +104,11 @@ report={
  "league_metadata":leagues.where(pd.notna(leagues),None).to_dict("records"),
  "top_120_played_leagues":top,
  "top5_season_diagnostics":season_diag,
+ "anomaly_season_fixtures":anomaly_fixtures,
+ "team_name_collisions":team_name_collisions,
  "match_stats_rows":int(len(stats)),"match_stats_duplicate_fixture_ids":int(stats.fixture_id.duplicated().sum()),
  "played_missing_scores":int(played[["goals_home","goals_away"]].isna().any(axis=1).sum())
 }
 (OUT/"coverage_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,default=str),encoding="utf-8")
-print(json.dumps({k:v for k,v in report.items() if k not in ["duplicate_samples","league_metadata","top_120_played_leagues","top5_season_diagnostics"]},ensure_ascii=False,indent=2))
-print("TOP5 SEASONS",json.dumps([{k:v for k,v in x.items() if k!="team_match_counts"} for x in season_diag],ensure_ascii=False))
+print(json.dumps({k:v for k,v in report.items() if k not in ["duplicate_samples","league_metadata","top_120_played_leagues","top5_season_diagnostics","anomaly_season_fixtures","team_name_collisions"]},ensure_ascii=False,indent=2))
+print("ANOMALY FIXTURES",len(anomaly_fixtures),"TEAM NAME COLLISIONS",len(team_name_collisions))
