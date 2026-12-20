@@ -185,6 +185,35 @@ for x in dup_groups:
 
 # Export complete review tables instead of relying on a small JSON sample.
 # These files are diagnostic only: no fixtures or teams are deleted or merged.
+# Profile every league ID involved in cross-league collisions, not only duplicated rows.
+# This establishes whether an ID contains a coherent independent competition or a copied schedule.
+suspect_ids=sorted({int(z) for x in dup_groups if len(x["league_ids"])>1 for z in x["league_ids"]})
+suspect=fixtures[fixtures.league_id.isin(suspect_ids)].copy()
+suspect["home_team_name"]=suspect.home_team_id.map(team_map)
+suspect["away_team_name"]=suspect.away_team_id.map(team_map)
+league_profiles=[]
+for lid, lg in suspect.groupby("league_id"):
+    tids=sorted(set(lg.home_team_id.dropna().astype(int))|set(lg.away_team_id.dropna().astype(int)))
+    league_profiles.append({
+        "league_id":int(lid),
+        "league_name":league_lookup.get(int(lid),{}).get("name"),
+        "league_country":league_lookup.get(int(lid),{}).get("country"),
+        "fixture_rows":int(len(lg)),
+        "played_rows":int(lg.is_played.fillna(False).sum()) if "is_played" in lg else None,
+        "date_min":str(lg.date.min()) if "date" in lg else str(pd.to_datetime(lg.date_utc,errors="coerce",utc=True).min()),
+        "date_max":str(lg.date.max()) if "date" in lg else str(pd.to_datetime(lg.date_utc,errors="coerce",utc=True).max()),
+        "unique_teams":int(len(tids)),
+        "team_names":sorted(set(lg.home_team_name.dropna().astype(str))|set(lg.away_team_name.dropna().astype(str))),
+        "in_csv_true":int(lg.in_csv.fillna(False).astype(bool).sum()) if "in_csv" in lg else None,
+        "in_pq_true":int(lg.in_pq.fillna(False).astype(bool).sum()) if "in_pq" in lg else None,
+        "merged_rows_zero":int((pd.to_numeric(lg.merged_rows,errors="coerce")==0).sum()) if "merged_rows" in lg else None,
+        "merged_football_data_true":int(lg.merged_football_data.fillna(False).astype(bool).sum()) if "merged_football_data" in lg else None
+    })
+pd.DataFrame(league_profiles).sort_values("league_id").to_csv(OUT/"suspect_league_profiles.csv",index=False)
+suspect_cols=[c for c in ["id","date_utc","league_id","home_team_id","away_team_id","home_team_name","away_team_name",
+    "goals_home","goals_away","status","status_norm","is_played","in_csv","in_pq","merged_rows","merged_football_data"] if c in suspect]
+suspect[suspect_cols].to_csv(OUT/"suspect_league_all_fixtures.csv",index=False)
+
 dup_df=fixtures.loc[dup_mask].copy()
 dup_df["home_team"]=dup_df.home_team_id.map(team_map)
 dup_df["away_team"]=dup_df.away_team_id.map(team_map)
