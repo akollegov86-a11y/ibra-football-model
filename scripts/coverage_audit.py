@@ -97,6 +97,29 @@ for lid,label in TARGET.items():
      "team_b_id":b,"team_b":str(team_map.get(b,b)),"team_b_matches":len(B),
      "exact_shared_match_signatures":overlap,"signature_jaccard":round(jaccard,4)})
 
+
+# Aggregate season-level schedule matches into club-pair evidence.
+alias_pair_groups={}
+for x in alias_candidates:
+ key=(x["league_id"],x["team_a_id"],x["team_b_id"])
+ alias_pair_groups.setdefault(key,[]).append(x)
+team_alias_pair_summary=[]
+for (lid,a,b),items in alias_pair_groups.items():
+ exact=sum(x["signature_jaccard"]==1.0 for x in items)
+ team_alias_pair_summary.append({
+  "league_id":lid,"league":items[0]["league"],
+  "team_a_id":a,"team_a":items[0]["team_a"],
+  "team_b_id":b,"team_b":items[0]["team_b"],
+  "seasons":[x["season"] for x in items],
+  "season_count":len(items),"exact_seasons":exact,
+  "total_shared_signatures":sum(x["exact_shared_match_signatures"] for x in items),
+  "mean_jaccard":round(sum(x["signature_jaccard"] for x in items)/len(items),4),
+  "min_jaccard":min(x["signature_jaccard"] for x in items),
+  "max_jaccard":max(x["signature_jaccard"] for x in items),
+  "review_priority":"high" if exact>=2 else ("medium" if exact==1 else "manual_review")
+ })
+team_alias_pair_summary.sort(key=lambda x:(x["review_priority"]!="high",-x["exact_seasons"],-x["total_shared_signatures"]))
+
 counts=played.groupby("league_id").size().sort_values(ascending=False).head(120)
 top=[{"league_id":int(lid),"matches":int(n),**league_lookup.get(int(lid),{})} for lid,n in counts.items()]
 pairs={}
@@ -115,7 +138,7 @@ report={"fixtures_total":int(len(fixtures)),"played_total":int(len(played)),
  "duplicate_samples":dup_groups[:250],"league_metadata":leagues.where(pd.notna(leagues),None).to_dict("records"),
  "top_120_played_leagues":top,"top5_season_diagnostics":season_diag,
  "anomaly_season_fixtures":anomaly_fixtures,"team_name_collisions":team_name_collisions,
- "team_alias_candidates":alias_candidates,"match_stats_rows":int(len(stats)),
+ "team_alias_candidates":alias_candidates,"team_alias_pair_summary":team_alias_pair_summary,"match_stats_rows":int(len(stats)),
  "match_stats_duplicate_fixture_ids":int(stats.fixture_id.duplicated().sum()),
  "played_missing_scores":int(played[["goals_home","goals_away"]].isna().any(axis=1).sum())}
 (OUT/"coverage_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,default=str),encoding="utf-8")
