@@ -1,6 +1,8 @@
 from datasets import load_dataset
 import json
 from pathlib import Path
+from itertools import combinations
+from difflib import SequenceMatcher
 import pandas as pd
 
 OUT=Path("coverage"); OUT.mkdir(exist_ok=True)
@@ -62,7 +64,6 @@ for lid,label in TARGET.items():
    "shots_home_pct":round(100*s.home_shots_total.notna().mean(),1) if "home_shots_total" in s else None,
    "xg_both_pct":round(100*(s.home_xg.notna()&s.away_xg.notna()).mean(),1) if "home_xg" in s else None
   })
-  # Export every fixture in suspicious recent seasons, so anomalies can be traced to exact records.
   if str(season)>="2018/2019" and (len(s) not in (306,308,342,344,380) or len(teams_in) not in (18,20)):
    cols=[c for c in ["id","date_utc","league_id","home_team_id","away_team_id","goals_home","goals_away","status_norm","in_csv","in_pq","merged_rows","merged_football_data"] if c in s]
    for _,row in s[cols].iterrows():
@@ -73,18 +74,47 @@ for lid,label in TARGET.items():
     rec["season"]=str(season)
     anomaly_fixtures.append(rec)
 
-# Team IDs with identical normalized display names can split one real club into multiple teams.
 name_groups={}
 for tid,name in team_map.items():
  norm=" ".join(str(name).lower().replace(".","").split())
  name_groups.setdefault(norm,[]).append({"team_id":int(tid),"name":str(name)})
 team_name_collisions=[v for v in name_groups.values() if len(v)>1]
 
-counts=played.groupby("league_id").size().sort_values(ascending=False).head(120)
-top=[]
-for lid,n in counts.items():
- top.append({"league_id":int(lid),"matches":int(n),**league_lookup.get(int(lid),{})})
+# Compare team schedule fingerprints within the same league-season. High overlap is strong
+# evidence of duplicate identities; names alone are never used to merge clubs.
+alias_candidates=[]
+for lid,label in TARGET.items():
+ lg=played[played.league_id==lid]
+ for season,s in lg.groupby("season"):
+  ids=sorted(set(s.home_team_id.dropna().astype(int))|set(s.away_team_id.dropna().astype(int)))
+  sigs={}
+  for tid in ids:
+   sig=set()
+   for r in s[s.home_team_id.eq(tid)|s.away_team_id.eq(tid)].itertuples():
+    home=int(r.home_team_id); away=int(r.away_team_id)
+    is_home=home==tid
+    opponent=away if is_home else home
+    gf=r.goals_home if is_home else r.goals_away
+    ga=r.goals_away if is_home else r.goals_home
+    sig.add((str(r.date_utc),opponent,is_home,str(gf),str(ga)))
+   sigs[tid]=sig
+  for a,b in combinations(ids,2):
+   A=sigs[a]; B=sigs[b]
+   overlap=len(A&B); union=len(A|B)
+   jaccard=overlap/union if union else 0
+   name_a=str(team_map.get(a,a)); name_b=str(team_map.get(b,b))
+   name_sim=SequenceMatcher(None,name_a.lower(),name_b.lower()).ratio()
+   if overlap>=3 or (name_sim>=0.55 and min(len(A),len(B))>=5):
+    alias_candidates.append({
+     "league_id":lid,"league":label,"season":str(season),
+     "team_a_id":a,"team_a":name_a,"team_a_matches":len(A),
+     "team_b_id":b,"team_b":name_b,"team_b_matches":len(B),
+     "exact_shared_match_signatures":overlap,"signature_jaccard":round(jaccard,4),
+     "name_similarity":round(name_sim,4)
+    })
 
+counts=played.groupby("league_id").size().sort_values(ascending=False).head(120)
+top=[{"league_id":int(lid),"matches":int(n),**league_lookup.get(int(lid),{})} for lid,n in counts.items()]
 pairs={}
 for x in dup_groups:
  ids=x["league_ids"]
@@ -106,9 +136,10 @@ report={
  "top5_season_diagnostics":season_diag,
  "anomaly_season_fixtures":anomaly_fixtures,
  "team_name_collisions":team_name_collisions,
+ "team_alias_candidates":alias_candidates,
  "match_stats_rows":int(len(stats)),"match_stats_duplicate_fixture_ids":int(stats.fixture_id.duplicated().sum()),
  "played_missing_scores":int(played[["goals_home","goals_away"]].isna().any(axis=1).sum())
 }
 (OUT/"coverage_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,default=str),encoding="utf-8")
-print(json.dumps({k:v for k,v in report.items() if k not in ["duplicate_samples","league_metadata","top_120_played_leagues","top5_season_diagnostics","anomaly_season_fixtures","team_name_collisions"]},ensure_ascii=False,indent=2))
-print("ANOMALY FIXTURES",len(anomaly_fixtures),"TEAM NAME COLLISIONS",len(team_name_collisions))
+print(json.dumps({k:v for k,v in report.items() if k not in ["duplicate_samples","league_metadata","top_120_played_leagues","top5_season_diagnostics","anomaly_season_fixtures","team_name_collisions","team_alias_candidates"]},ensure_ascii=False,indent=2))
+print("ANOMALY FIXTURES",len(anomaly_fixtures),"TEAM NAME COLLISIONS",len(team_name_collisions),"ALIAS CANDIDATES",len(alias_candidates))
