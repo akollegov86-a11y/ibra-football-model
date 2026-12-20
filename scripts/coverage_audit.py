@@ -2,6 +2,7 @@ from datasets import load_dataset
 import json
 from pathlib import Path
 from itertools import combinations
+import ast
 import pandas as pd
 
 OUT=Path("coverage"); OUT.mkdir(exist_ok=True)
@@ -226,7 +227,7 @@ if not cross_pairs_df.empty:
    pq_flags=flags.get("in_pq",[])
    pattern="csv_only_vs_pq_only" if ("True" in csv_flags and "False" in csv_flags and "True" in pq_flags and "False" in pq_flags) else "other"
    patterns[pattern]=patterns.get(pattern,0)+1
-   scores=eval(row["scores"]) if isinstance(row["scores"],str) else []
+   scores=ast.literal_eval(row["scores"]) if isinstance(row["scores"],str) else []
    if len({tuple(x) for x in scores})>1: score_conflicts+=1
   source_audit.append({
    "league_pair":pair,
