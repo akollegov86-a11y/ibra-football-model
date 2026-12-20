@@ -2,7 +2,6 @@ from datasets import load_dataset
 import json
 from pathlib import Path
 from itertools import combinations
-from difflib import SequenceMatcher
 import pandas as pd
 
 OUT=Path("coverage"); OUT.mkdir(exist_ok=True)
@@ -12,10 +11,10 @@ TARGET={1:"Premier League (England)",5:"La Liga (Spain)",7:"Serie A (Italy)",11:
 def frame(config): return load_dataset(DATASET,config,split="train").to_pandas()
 fixtures=frame("fixtures"); leagues=frame("leagues"); teams=frame("teams"); stats=frame("match_stats")
 fixtures["date"]=pd.to_datetime(fixtures["date_utc"],errors="coerce",utc=True)
+fixtures["match_day"]=fixtures.date.dt.strftime("%Y-%m-%d")
 played=fixtures[fixtures["is_played"].fillna(False)].copy()
 played["season_start"]=played.date.dt.year-(played.date.dt.month<7).astype(int)
 played["season"]=played.season_start.astype("Int64").astype(str)+"/"+(played.season_start+1).astype("Int64").astype(str)
-
 team_key=next((c for c in ["id","team_id"] if c in teams),None)
 team_name_key=next((c for c in ["name","team_name"] if c in teams),None)
 team_map=dict(zip(teams[team_key],teams[team_name_key])) if team_key and team_name_key else {}
@@ -36,25 +35,20 @@ for key,g in fixtures.loc[dup_mask].groupby(dup_keys,dropna=False):
  "league_ids":ids,"league_names":[league_lookup.get(i,{}) for i in ids],"fixture_ids":[int(x) for x in g.id],
  "scores":g[["goals_home","goals_away"]].fillna("NA").astype(str).values.tolist(),
  "source_flags":{c:[str(x) for x in g[c].drop_duplicates().tolist()] for c in ["in_csv","in_pq","merged_rows","merged_football_data"] if c in g}})
-
 stats_cols=[c for c in ["fixture_id","home_shots_total","home_xg","away_xg","known_at"] if c in stats]
 stats_small=stats[stats_cols].drop_duplicates("fixture_id")
 ps=played.merge(stats_small,left_on="id",right_on="fixture_id",how="left",indicator=True)
-
-season_diag=[]
-anomaly_fixtures=[]
+season_diag=[]; anomaly_fixtures=[]
 for lid,label in TARGET.items():
  g=ps[ps.league_id==lid].copy()
  for season,s in g.groupby("season"):
   teams_in=sorted(set(s.home_team_id.dropna().astype(int))|set(s.away_team_id.dropna().astype(int)))
   appearances=pd.concat([s.home_team_id,s.away_team_id]).value_counts()
   team_counts=[{"team_id":int(t),"team":team_map.get(t,str(t)),"matches":int(n)} for t,n in appearances.items()]
-  season_diag.append({
-   "league_id":lid,"league":label,"season":str(season),"matches":int(len(s)),
-   "unique_date_home_away":int(s[dup_keys].drop_duplicates().shape[0]),
-   "unique_teams":len(teams_in),"team_match_count_min":int(appearances.min()) if len(appearances) else None,
-   "team_match_count_max":int(appearances.max()) if len(appearances) else None,
-   "team_match_counts":team_counts,
+  season_diag.append({"league_id":lid,"league":label,"season":str(season),"matches":int(len(s)),
+   "unique_date_home_away":int(s[dup_keys].drop_duplicates().shape[0]),"unique_teams":len(teams_in),
+   "team_match_count_min":int(appearances.min()) if len(appearances) else None,
+   "team_match_count_max":int(appearances.max()) if len(appearances) else None,"team_match_counts":team_counts,
    "months":{str(k):int(v) for k,v in s.date.dt.month.value_counts().sort_index().items()},
    "status_norm":{str(k):int(v) for k,v in s.status_norm.fillna("NA").value_counts().items()} if "status_norm" in s else {},
    "in_csv":{str(k):int(v) for k,v in s.in_csv.fillna("NA").value_counts().items()} if "in_csv" in s else {},
@@ -62,17 +56,14 @@ for lid,label in TARGET.items():
    "merged_rows":{str(k):int(v) for k,v in s.merged_rows.fillna("NA").value_counts().items()} if "merged_rows" in s else {},
    "stats_rows":int((s._merge=="both").sum()),
    "shots_home_pct":round(100*s.home_shots_total.notna().mean(),1) if "home_shots_total" in s else None,
-   "xg_both_pct":round(100*(s.home_xg.notna()&s.away_xg.notna()).mean(),1) if "home_xg" in s else None
-  })
+   "xg_both_pct":round(100*(s.home_xg.notna()&s.away_xg.notna()).mean(),1) if "home_xg" in s else None})
   if str(season)>="2018/2019" and (len(s) not in (306,308,342,344,380) or len(teams_in) not in (18,20)):
    cols=[c for c in ["id","date_utc","league_id","home_team_id","away_team_id","goals_home","goals_away","status_norm","in_csv","in_pq","merged_rows","merged_football_data"] if c in s]
    for _,row in s[cols].iterrows():
-    rec=row.where(pd.notna(row),None).to_dict()
-    rec["league"]=label
+    rec=row.where(pd.notna(row),None).to_dict(); rec["league"]=label
     rec["home_team"]=team_map.get(rec.get("home_team_id"),str(rec.get("home_team_id")))
     rec["away_team"]=team_map.get(rec.get("away_team_id"),str(rec.get("away_team_id")))
-    rec["season"]=str(season)
-    anomaly_fixtures.append(rec)
+    rec["season"]=str(season); anomaly_fixtures.append(rec)
 
 name_groups={}
 for tid,name in team_map.items():
@@ -80,8 +71,8 @@ for tid,name in team_map.items():
  name_groups.setdefault(norm,[]).append({"team_id":int(tid),"name":str(name)})
 team_name_collisions=[v for v in name_groups.values() if len(v)>1]
 
-# Compare team schedule fingerprints within the same league-season. High overlap is strong
-# evidence of duplicate identities; names alone are never used to merge clubs.
+# Schedule signatures use calendar day, not timestamp: the CSV source often stores 00:00
+# while the API source stores kickoff time. This preserves exact match identity across sources.
 alias_candidates=[]
 for lid,label in TARGET.items():
  lg=played[played.league_id==lid]
@@ -91,27 +82,20 @@ for lid,label in TARGET.items():
   for tid in ids:
    sig=set()
    for r in s[s.home_team_id.eq(tid)|s.away_team_id.eq(tid)].itertuples():
-    home=int(r.home_team_id); away=int(r.away_team_id)
-    is_home=home==tid
+    home=int(r.home_team_id); away=int(r.away_team_id); is_home=home==tid
     opponent=away if is_home else home
     gf=r.goals_home if is_home else r.goals_away
     ga=r.goals_away if is_home else r.goals_home
-    sig.add((str(r.date_utc),opponent,is_home,str(gf),str(ga)))
+    sig.add((str(r.match_day),opponent,is_home,str(gf),str(ga)))
    sigs[tid]=sig
   for a,b in combinations(ids,2):
-   A=sigs[a]; B=sigs[b]
-   overlap=len(A&B); union=len(A|B)
+   A=sigs[a]; B=sigs[b]; overlap=len(A&B); union=len(A|B)
    jaccard=overlap/union if union else 0
-   name_a=str(team_map.get(a,a)); name_b=str(team_map.get(b,b))
-   name_sim=SequenceMatcher(None,name_a.lower(),name_b.lower()).ratio()
-   if overlap>=3 or (name_sim>=0.55 and min(len(A),len(B))>=5):
-    alias_candidates.append({
-     "league_id":lid,"league":label,"season":str(season),
-     "team_a_id":a,"team_a":name_a,"team_a_matches":len(A),
-     "team_b_id":b,"team_b":name_b,"team_b_matches":len(B),
-     "exact_shared_match_signatures":overlap,"signature_jaccard":round(jaccard,4),
-     "name_similarity":round(name_sim,4)
-    })
+   if overlap>=3:
+    alias_candidates.append({"league_id":lid,"league":label,"season":str(season),
+     "team_a_id":a,"team_a":str(team_map.get(a,a)),"team_a_matches":len(A),
+     "team_b_id":b,"team_b":str(team_map.get(b,b)),"team_b_matches":len(B),
+     "exact_shared_match_signatures":overlap,"signature_jaccard":round(jaccard,4)})
 
 counts=played.groupby("league_id").size().sort_values(ascending=False).head(120)
 top=[{"league_id":int(lid),"matches":int(n),**league_lookup.get(int(lid),{})} for lid,n in counts.items()]
@@ -121,25 +105,19 @@ for x in dup_groups:
  for i in range(len(ids)):
   for j in range(i+1,len(ids)):
    k=f"{ids[i]}|{ids[j]}"; pairs[k]=pairs.get(k,0)+1
-
-report={
- "fixtures_total":int(len(fixtures)),"played_total":int(len(played)),
+report={"fixtures_total":int(len(fixtures)),"played_total":int(len(played)),
  "played_date_min":str(played.date.min()),"played_date_max":str(played.date.max()),
  "fixture_id_duplicates":int(fixtures.id.duplicated().sum()),
  "duplicate_key_rows":int(dup_mask.sum()),"duplicate_key_groups":len(dup_groups),
  "duplicate_groups_cross_league":sum(len(x["league_ids"])>1 for x in dup_groups),
  "duplicate_groups_score_conflicts":sum(len(set(map(tuple,x["scores"])))>1 for x in dup_groups),
  "cross_league_pair_counts":dict(sorted(pairs.items(),key=lambda x:-x[1])[:150]),
- "duplicate_samples":dup_groups[:250],
- "league_metadata":leagues.where(pd.notna(leagues),None).to_dict("records"),
- "top_120_played_leagues":top,
- "top5_season_diagnostics":season_diag,
- "anomaly_season_fixtures":anomaly_fixtures,
- "team_name_collisions":team_name_collisions,
- "team_alias_candidates":alias_candidates,
- "match_stats_rows":int(len(stats)),"match_stats_duplicate_fixture_ids":int(stats.fixture_id.duplicated().sum()),
- "played_missing_scores":int(played[["goals_home","goals_away"]].isna().any(axis=1).sum())
-}
+ "duplicate_samples":dup_groups[:250],"league_metadata":leagues.where(pd.notna(leagues),None).to_dict("records"),
+ "top_120_played_leagues":top,"top5_season_diagnostics":season_diag,
+ "anomaly_season_fixtures":anomaly_fixtures,"team_name_collisions":team_name_collisions,
+ "team_alias_candidates":alias_candidates,"match_stats_rows":int(len(stats)),
+ "match_stats_duplicate_fixture_ids":int(stats.fixture_id.duplicated().sum()),
+ "played_missing_scores":int(played[["goals_home","goals_away"]].isna().any(axis=1).sum())}
 (OUT/"coverage_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,default=str),encoding="utf-8")
 print(json.dumps({k:v for k,v in report.items() if k not in ["duplicate_samples","league_metadata","top_120_played_leagues","top5_season_diagnostics","anomaly_season_fixtures","team_name_collisions","team_alias_candidates"]},ensure_ascii=False,indent=2))
-print("ANOMALY FIXTURES",len(anomaly_fixtures),"TEAM NAME COLLISIONS",len(team_name_collisions),"ALIAS CANDIDATES",len(alias_candidates))
+print("ANOMALY FIXTURES",len(anomaly_fixtures),"TEAM NAME COLLISIONS",len(team_name_collisions),"EXACT SCHEDULE ALIASES",len(alias_candidates))
