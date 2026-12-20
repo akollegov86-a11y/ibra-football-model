@@ -137,6 +137,13 @@ for x in team_alias_pair_summary:
  if x["exact_seasons"]>=1 and x["total_shared_signatures"]>=30 and x["mean_jaccard"]>=0.99:
   canonical_team_id[int(x["team_b_id"])]=int(x["team_a_id"])
 
+# Explicitly reviewed aliases. Inter/Inter Milan and Ath Bilbao/Athletic Club
+# have identical full season schedules across multiple recent seasons; their
+# split IDs create 38 phantom extra fixtures in La Liga and Serie A.
+# Keep Deportivo La Coruna/La Coruna excluded pending separate review.
+reviewed_aliases={6349:159,4643:107}
+canonical_team_id.update(reviewed_aliases)
+
 canonical_season_diagnostics=[]
 canonical_rows=[]
 for lid,label in TARGET.items():
