@@ -213,6 +213,31 @@ if not cross_pairs_df.empty:
  ).reset_index().sort_values("duplicate_groups",ascending=False)
  pair_summary["league_names"]=pair_summary.league_pair.map(
   lambda z:" / ".join(str(league_lookup.get(int(i),{}).get("country"))+" "+str(league_lookup.get(int(i),{}).get("name")) for i in z.split("|")))
+ # Quantify whether cross-league duplicates are mirrored between the CSV and
+ # Parquet source partitions. This distinguishes likely source-mapping errors
+ # from genuine same-day fixtures and prevents unsafe blanket deduplication.
+ source_audit=[]
+ for pair, group in cross_pairs_df.groupby("league_pair"):
+  patterns={}
+  score_conflicts=0
+  for _, row in group.iterrows():
+   flags=json.loads(row["source_flags"]) if isinstance(row["source_flags"],str) else {}
+   csv_flags=flags.get("in_csv",[])
+   pq_flags=flags.get("in_pq",[])
+   pattern="csv_only_vs_pq_only" if ("True" in csv_flags and "False" in csv_flags and "True" in pq_flags and "False" in pq_flags) else "other"
+   patterns[pattern]=patterns.get(pattern,0)+1
+   scores=eval(row["scores"]) if isinstance(row["scores"],str) else []
+   if len({tuple(x) for x in scores})>1: score_conflicts+=1
+  source_audit.append({
+   "league_pair":pair,
+   "league_names":" / ".join(str(league_lookup.get(int(i),{}).get("country"))+" "+str(league_lookup.get(int(i),{}).get("name")) for i in pair.split("|")),
+   "duplicate_groups":int(len(group)),
+   "score_conflict_groups":int(score_conflicts),
+   "csv_vs_parquet_partition_groups":int(patterns.get("csv_only_vs_pq_only",0)),
+   "other_source_pattern_groups":int(patterns.get("other",0)),
+   "assessment":"investigate_league_mapping" if patterns.get("csv_only_vs_pq_only",0)==len(group) and score_conflicts==0 else "manual_review"
+  })
+ pd.DataFrame(source_audit).sort_values("duplicate_groups",ascending=False).to_csv(OUT/"cross_league_mapping_audit.csv",index=False)
  pair_summary.to_csv(OUT/"cross_league_pair_summary.csv",index=False)
  cross_pairs_df.to_csv(OUT/"cross_league_pair_examples.csv",index=False)
 
