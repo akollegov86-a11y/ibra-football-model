@@ -1,0 +1,58 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IbraTIP · Футбол</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f3f5;color:#182d3b;font:16px/1.5 system-ui,sans-serif}main{max-width:880px;margin:auto;padding:22px 14px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}header b{font-size:25px;letter-spacing:-1px}b span{color:#007361}small,footer{color:#536679;font-size:13px}section{margin:15px 0;background:white;border-radius:18px;padding:clamp(12px,3vw,24px)}select,input,button{font:inherit;max-width:100%;border:1px solid #cad4db;border-radius:9px;padding:9px;background:white;color:inherit}button{cursor:pointer;font-size:20px}label{display:block;min-width:0;flex:1;font-size:14px}label select,input{width:100%;font-size:16px;display:block;margin-top:4px}#notice{background:#fff0ce;color:#744910;font-size:14px;padding:10px;border-radius:9px;margin:14px 0}.teams{align-items:end}.score{background:#102d3a;color:white;padding:17px;border-radius:12px;margin:18px 0;text-align:center}.score strong{font-size:32px;color:#72e3bd;display:block}.score div{font-size:14px;color:#e3f4f8}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:8px 3px;border-bottom:1px solid #e0e6ea}td:first-child,th:first-child{text-align:left}th{color:#556978;font-size:13px;font-weight:500}td:nth-child(2){font-weight:650;color:#006859}h2{font-size:18px;margin:0 0 10px}summary{cursor:pointer;font-weight:600}#ev{margin-top:12px;color:#00594b}footer{margin-bottom:20px} @media(max-width:520px){header small{max-width:145px;text-align:right}body{font-size:14px}.row{gap:5px}select{padding:8px 4px}#league{max-width:100%}header{flex-wrap:wrap}}
+</style>
+<main>
+<header><b>IBRA<span>TIP</span></b><small>Футбол · Диксон — Коулз</small></header>
+<section><label>Чемпионат<select id="league"><option value="E0">Англия · Премьер-лига</option><option value="SP1">Испания · Ла Лига</option><option value="I1">Италия · Серия А</option><option value="D1">Германия · Бундеслига</option><option value="F1">Франция · Лига 1</option></select></label>
+<div id="notice"></div>
+<div class="row teams"><label>Хозяева<select id="h"></select></label><button id="swap" aria-label="Поменять команды">⇄</button><label>Гости<select id="a"></select></label></div>
+<div class="score">Самый вероятный счёт<strong id="mode"></strong><div id="rates"></div></div>
+<table><thead><tr><th>Рынок · 90 мин</th><th>Вероятность</th><th>Честный кэф.</th></tr></thead><tbody id="markets"></tbody></table></section>
+<section><h2>Сравнение с линией</h2><div class="row"><label>Рынок<select id="pick"></select></label><label>Коэффициент БК<input id="price" inputmode="decimal" placeholder="Например, 1,80"></label></div><div id="ev" aria-live="polite"></div></section>
+<section><details><summary>Как проверялась модель</summary><p id="info"></p><table><thead><tr><th>Ошибка Брайера</th><th>Модель</th><th>Частоты лиги</th></tr></thead><tbody id="report"></tbody></table><p>Чем меньше ошибка, тем лучше. Для исходов суммируются ошибки всех трёх классов. Показатели разных рынков напрямую не сравниваются. Доходность не проверялась.</p></details></section>
+<footer>Модель использует счёт прошлых игр и домашнее поле. Оценки голов не являются xG по ударам. Составы, травмы, мотивация и календарь не учтены. Для новичков лиги мало данных. Только для исследования, без автоматического отбора ставок.</footer></main>
+<script>
+const data=__DATA__;
+const el=id=>document.getElementById(id),fmt=(n,d=2)=>n.toFixed(d).replace('.',','),pct=x=>fmt(100*x,1)+'%';
+const labels=['П1','Ничья','П2','ТБ 1,5','ТМ 1,5','ТБ 2,5','ТМ 2,5','ТБ 3,5','ТМ 3,5','Обе забьют','ОЗ — нет','ИТБ1 1,5','ИТМ1 1,5','ИТБ2 1,5','ИТМ2 1,5'];
+let probs=[];
+function row(id,values){let r=el(id).insertRow();for(let v of values)r.insertCell().textContent=v}
+function compare(){
+ let p=probs[el('pick').selectedIndex],k=Number(el('price').value.trim().replace(',','.'));
+ el('ev').textContent=k>1&&Number.isFinite(k)?'Для безубыточности нужно '+pct(1/k)+'. Модель даёт '+pct(p)+'. Расчётное ожидание на единицу ставки '+pct(k*p-1)+'.':'Введите коэффициент больше 1. Он не влияет на прогноз.';
+}
+function calc(){
+ let model=data.leagues[el('league').value],h=el('h').value,a=el('a').value;
+ let [ah,dh]=model.clubs[h],[aa,da]=model.clubs[a],r=model.rho;
+ let x=Math.exp(model.base[0]+ah+da),y=Math.exp(model.base[1]+aa+dh);
+ let best=0,mode='',s=Array(9).fill(0),total=0;
+ for(let i=0,b=Math.exp(-x);i<40;i++,b*=x/i){
+  for(let j=0,c=Math.exp(-y);j<40;j++,c*=y/j){
+   let p=b*c*(i<2&&j<2?[[1-x*y*r,1+x*r],[1+y*r,1-r]][i][j]:1);
+   if(p<0)throw Error('Некорректная вероятность');
+   total+=p;if(p>best){best=p;mode=i+':'+j}
+   ;[i>j,i===j,i<j,i+j>=2,i+j>=3,i+j>=4,i>0&&j>0,i>=2,j>=2].forEach((ok,k)=>{if(ok)s[k]+=p})
+  }
+ }
+ if(Math.abs(total-1)>1e-8)throw Error('Ошибка суммы');
+ probs=s.slice(0,3).concat(s.slice(3).flatMap(v=>[v,1-v]));
+ el('mode').textContent=mode+' · '+pct(best);
+ el('rates').textContent='Среднее голов по модели  '+fmt(x)+'  /  '+fmt(y)+'  ·  Всего '+fmt(x+y);
+ el('markets').replaceChildren();probs.forEach((p,i)=>row('markets',[labels[i],pct(p),fmt(1/p)]));
+ el('price').value='';compare();
+}
+function init(){
+ let m=data.leagues[el('league').value];
+ el('notice').textContent='Последняя игра в данных — '+m.date.split('-').reverse().join('.')+'. Расчёт для выбранной пары. Актуальность матча и состава не проверяется.';
+ for(let id of ['h','a'])el(id).replaceChildren(...m.teams.map(t=>new Option(t,t)));
+ el('a').selectedIndex=1;calc()
+}
+for(let id of ['h','a'])el(id).onchange=()=>{let other=el(id==='h'?'a':'h');if(el(id).value===other.value)other.selectedIndex=(other.selectedIndex+1)%other.length;calc()};
+el('swap').onclick=()=>{let h=el('h'),a=el('a');[h.value,a.value]=[a.value,h.value];calc()};
+el('league').onchange=init;el('pick').replaceChildren(...labels.map(t=>new Option(t,t)));
+el('pick').onchange=el('price').oninput=compare;
+el('info').textContent=data.total+' матчей в базе. С августа 2023 года проверено '+data.count+' прогнозов. Для каждого месяца обучение велось только на предыдущих месяцах. Вес матча уменьшается вдвое за год.';
+data.metrics.forEach((m,i)=>row('report',[['П1 / Х / П2','ТБ 2,5','Обе забьют'][i],fmt(m.model,4),fmt(m.baseline,4)]));init()
+</script></html>
