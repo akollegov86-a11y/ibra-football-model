@@ -4,28 +4,34 @@
 *{box-sizing:border-box}body{margin:0;background:#f0f3f5;color:#182d3b;font:16px/1.5 system-ui,sans-serif}main{max-width:880px;margin:auto;padding:22px 14px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}header b{font-size:25px;letter-spacing:-1px}b span{color:#007361}small,footer{color:#536679;font-size:13px}section{margin:15px 0;background:white;border-radius:18px;padding:clamp(12px,3vw,24px)}select,input,button{font:inherit;max-width:100%;border:1px solid #cad4db;border-radius:9px;padding:9px;background:white;color:inherit}button{cursor:pointer;font-size:20px}label{display:block;min-width:0;flex:1;font-size:14px}label select,input{width:100%;font-size:16px;display:block;margin-top:4px}#notice{background:#fff0ce;color:#744910;font-size:14px;padding:10px;border-radius:9px;margin:14px 0}.teams{align-items:end}.score{background:#102d3a;color:white;padding:17px;border-radius:12px;margin:18px 0;text-align:center}.score strong{font-size:32px;color:#72e3bd;display:block}.score div{font-size:14px;color:#e3f4f8}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:8px 3px;border-bottom:1px solid #e0e6ea}td:first-child,th:first-child{text-align:left}th{color:#556978;font-size:13px;font-weight:500}td:nth-child(2){font-weight:650;color:#006859}h2{font-size:18px;margin:0 0 10px}summary{cursor:pointer;font-weight:600}#ev{margin-top:12px;color:#00594b}footer{margin-bottom:20px} @media(max-width:520px){header small{max-width:145px;text-align:right}body{font-size:14px}.row{gap:5px}select{padding:8px 4px}#league{max-width:100%}header{flex-wrap:wrap}}
 </style>
 <main>
-<header><b>IBRA<span>TIP</span></b><small>Футбол · Диксон — Коулз</small></header>
+<header><b>IBRA<span>TIP</span></b><small>Футбол · Диксон — Коулз + XGBoost</small></header>
+<section><h2>Ближайшие матчи</h2><label>Выбери матч из календаря<select id="fixture"><option value="">Выбрать вручную</option></select></label><p id="feed" aria-live="polite"></p><small>Источник: <a href="https://football-data.co.uk/fixtures.csv">Football-Data</a>. Время начала на сайте источника; калькулятор не является лайв-центром.</small></section>
 <section><label>Чемпионат<select id="league"><option value="E0">Англия · Премьер-лига</option><option value="SP1">Испания · Ла Лига</option><option value="I1">Италия · Серия А</option><option value="D1">Германия · Бундеслига</option><option value="F1">Франция · Лига 1</option></select></label>
 <div id="notice"></div>
 <div class="row teams"><label>Хозяева<select id="h"></select></label><button id="swap" aria-label="Поменять команды">⇄</button><label>Гости<select id="a"></select></label></div>
 <div class="score">Самый вероятный счёт<strong id="mode"></strong><div id="rates"></div></div>
-<table><thead><tr><th>Рынок · 90 мин</th><th>Вероятность</th><th>Честный кэф.</th></tr></thead><tbody id="markets"></tbody></table></section>
-<section><h2>Сравнение с линией</h2><div class="row"><label>Рынок<select id="pick"></select></label><label>Коэффициент БК<input id="price" inputmode="decimal" placeholder="Например, 1,80"></label></div><div id="ev" aria-live="polite"></div></section>
-<section><details><summary>Как проверялась модель</summary><p id="info"></p><table><thead><tr><th>Ошибка Брайера</th><th>Модель</th><th>Частоты лиги</th></tr></thead><tbody id="report"></tbody></table><p>Чем меньше ошибка, тем лучше. Для исходов суммируются ошибки всех трёх классов. Показатели разных рынков напрямую не сравниваются. Доходность не проверялась.</p></details></section>
-<footer>Модель использует счёт прошлых игр и домашнее поле. Оценки голов не являются xG по ударам. Составы, травмы, мотивация и календарь не учтены. Для новичков лиги мало данных. Только для исследования, без автоматического отбора ставок.</footer></main>
+<table><thead><tr><th>Рынок · 90 мин</th><th>Диксон–Коулз</th><th>XGBoost</th><th>Честный кэф. ДК</th></tr></thead><tbody id="markets"></tbody></table></section>
+<section><h2>Составы и обстоятельства</h2><p>Автоматического подтверждения составов пока нет. Прогнозы выше рассчитаны по прошлым результатам, а не по сегодняшним игрокам.</p><label>Фактические источники и обстоятельства (для заметок)<textarea id="notes" rows="3" placeholder="Официальный состав, второй источник, травмы, ротация, календарь..."></textarea></label><small>Заметки не меняют вероятность модели. Неизвестный состав не считается подтверждённым.</small></section>
+<section><h2>Сравнение с линией</h2><div class="row"><label>Рынок<select id="pick"></select></label><label>Коэффициент БК<input id="price" inputmode="decimal" placeholder="Например, 1,80"></label></div><button id="importPrice" type="button" style="font-size:14px;margin-top:10px">Взять среднюю цену из календаря</button><small id="lineInfo" style="display:block;margin-top:6px"></small><div id="ev" aria-live="polite"></div></section>
+<section><details><summary>Как проверялась модель</summary><p id="info"></p><table><thead><tr><th>Ошибка Брайера</th><th>Модель</th><th>Частоты лиги</th></tr></thead><tbody id="report"></tbody></table><p>Чем меньше ошибка, тем лучше. Для исходов суммируются ошибки всех трёх классов. XGBoost обучается отдельно на форме, забитых и пропущенных голах, домашних/гостевых показателях и днях отдыха.</p><h2>XGBoost: проверка на тех же матчах</h2><table><thead><tr><th>Рынок</th><th>ДК</th><th>XGB</th><th>Частоты лиги</th></tr></thead><tbody id="xbReport"></tbody></table><h2>Проверка исторических котировок</h2><p id="oddsInfo"></p><table><thead><tr><th>Рынок / модель</th><th>Матчей с ценой</th><th>Выборов</th><th>Условный ROI</th></tr></thead><tbody id="oddsReport"></tbody></table><small>Средние закрывающие котировки Football-Data. Фиксированный эксперимент: одна позиция на матч и рынок, расчётное ожидание ≥5%, одна условная единица. Это не доказательство будущей доходности или доступной цены.</small></details></section>
+<footer>Модель использует счёт прошлых игр и домашнее поле. Оценки голов не являются xG по ударам. Составы, травмы, мотивация и календарь не учтены. Для новичков лиги мало данных. Только для исследования. Модели независимы от букмекерской линии. Коэффициенты и заметки не влияют на обученные параметры.</footer></main>
 <script>
 const data=__DATA__;
 const el=id=>document.getElementById(id),fmt=(n,d=2)=>n.toFixed(d).replace('.',','),pct=x=>fmt(100*x,1)+'%';
 const labels=['П1','Ничья','П2','ТБ 1,5','ТМ 1,5','ТБ 2,5','ТМ 2,5','ТБ 3,5','ТМ 3,5','Обе забьют','ОЗ — нет','ИТБ1 1,5','ИТМ1 1,5','ИТБ2 1,5','ИТМ2 1,5'];
-let probs=[];
+let probs=[],xbProbs=[],notesKey="",notesByMatch={};
 function row(id,values){let r=el(id).insertRow();for(let v of values)r.insertCell().textContent=v}
 function compare(){
  let p=probs[el('pick').selectedIndex],k=Number(el('price').value.trim().replace(',','.'));
- el('ev').textContent=k>1&&Number.isFinite(k)?'Для безубыточности нужно '+pct(1/k)+'. Модель даёт '+pct(p)+'. Расчётное ожидание на единицу ставки '+pct(k*p-1)+'.':'Введите коэффициент больше 1. Он не влияет на прогноз.';
+ let xp=xbProbs[el('pick').selectedIndex];
+ let fi=el('fixture').value, quote=fi===''?null:data.fixtures.matches[Number(fi)]?.odds?.[String(el('pick').selectedIndex)];
+ el('importPrice').disabled=!Number.isFinite(quote);
+ el('lineInfo').textContent=Number.isFinite(quote)?'Средняя котировка в выгрузке '+data.fixtures.as_of+': '+fmt(quote)+'. Не подтверждена в реальном времени.':'Нет котировки календаря для выбранного рынка.';
+ el('ev').textContent=k>1&&Number.isFinite(k)?'Для безубыточности нужно '+pct(1/k)+'. ДК: '+pct(p)+', расчётное ожидание '+pct(k*p-1)+'.'+(Number.isFinite(xp)?' XGBoost: '+pct(xp)+', ожидание '+pct(k*xp-1)+'.':''):'Введите коэффициент больше 1. Он не влияет на прогноз.';
 }
 function calc(){
  let model=data.leagues[el('league').value],h=el('h').value,a=el('a').value;
- let [ah,dh]=model.clubs[h],[aa,da]=model.clubs[a],r=model.rho;
+ let [ah,dh]=model.clubs[h]||[0,0],[aa,da]=model.clubs[a]||[0,0],r=model.rho;
  let x=Math.exp(model.base[0]+ah+da),y=Math.exp(model.base[1]+aa+dh);
  let best=0,mode='',s=Array(9).fill(0),total=0;
  for(let i=0,b=Math.exp(-x);i<40;i++,b*=x/i){
@@ -40,8 +46,12 @@ function calc(){
  probs=s.slice(0,3).concat(s.slice(3).flatMap(v=>[v,1-v]));
  el('mode').textContent=mode+' · '+pct(best);
  el('rates').textContent='Среднее голов по модели  '+fmt(x)+'  /  '+fmt(y)+'  ·  Всего '+fmt(x+y);
- el('markets').replaceChildren();probs.forEach((p,i)=>row('markets',[labels[i],pct(p),fmt(1/p)]));
- el('price').value='';compare();
+ let z=model.xgb?.[h]?.[a];
+ xbProbs=Array(labels.length).fill(null);if(z){[0,1,2,5,9].forEach((k,i)=>xbProbs[k]=z[i]);xbProbs[6]=1-z[3];xbProbs[10]=1-z[4]}
+ el('markets').replaceChildren();probs.forEach((p,i)=>row('markets',[labels[i],pct(p),Number.isFinite(xbProbs[i])?pct(xbProbs[i]):'—',p>0?fmt(1/p):'—']));
+ el('price').value='';
+ let key=[el('league').value,h,a].join('|');if(notesKey!==key){if(notesKey)notesByMatch[notesKey]=el('notes').value;notesKey=key;el('notes').value=notesByMatch[key]||''}
+ compare();
 }
 function init(){
  let m=data.leagues[el('league').value];
@@ -49,10 +59,21 @@ function init(){
  for(let id of ['h','a'])el(id).replaceChildren(...m.teams.map(t=>new Option(t,t)));
  el('a').selectedIndex=1;calc()
 }
-for(let id of ['h','a'])el(id).onchange=()=>{let other=el(id==='h'?'a':'h');if(el(id).value===other.value)other.selectedIndex=(other.selectedIndex+1)%other.length;calc()};
-el('swap').onclick=()=>{let h=el('h'),a=el('a');[h.value,a.value]=[a.value,h.value];calc()};
-el('league').onchange=init;el('pick').replaceChildren(...labels.map(t=>new Option(t,t)));
-el('pick').onchange=el('price').oninput=compare;
+for(let id of ['h','a'])el(id).onchange=()=>{el('fixture').value='';let other=el(id==='h'?'a':'h');if(el(id).value===other.value)other.selectedIndex=(other.selectedIndex+1)%other.length;calc()};
+el('swap').onclick=()=>{el('fixture').value='';let h=el('h'),a=el('a');[h.value,a.value]=[a.value,h.value];calc()};
+el('league').onchange=()=>{el('fixture').value='';init()};el('pick').replaceChildren(...labels.map(t=>new Option(t,t)));
+el('pick').onchange=()=>{el('price').value='';compare()};el('price').oninput=compare;
+el('importPrice').onclick=()=>{const fi=el('fixture').value;if(fi==='')return;const quote=data.fixtures.matches[Number(fi)]?.odds?.[String(el('pick').selectedIndex)];if(Number.isFinite(quote)){el('price').value=fmt(quote);compare()}};
 el('info').textContent=data.total+' матчей в базе. С августа 2023 года проверено '+data.count+' прогнозов. Для каждого месяца обучение велось только на предыдущих месяцах. Вес матча уменьшается вдвое за год.';
-data.metrics.forEach((m,i)=>row('report',[['П1 / Х / П2','ТБ 2,5','Обе забьют'][i],fmt(m.model,4),fmt(m.baseline,4)]));init()
+data.metrics.forEach((m,i)=>row('report',[['П1 / Х / П2','ТБ 2,5','Обе забьют'][i],fmt(m.model,4),fmt(m.baseline,4)]));
+const adv=data.advanced||{}, russ={'1X2':'П1 / Х / П2',over25:'ТБ 2,5',btts:'Обе забьют'};
+Object.entries(adv.brier||{}).forEach(([k,v])=>row('xbReport',[russ[k],fmt(v.DC,4),fmt(v.XGB,4),fmt(v.league,4)]));
+Object.entries(adv.odds||{}).forEach(([k,v])=>['DC','XGB'].forEach(t=>row('oddsReport',[russ[k]+' / '+t,v.matched,v[t].n,v[t].roi===null?'—':pct(v[t].roi)])));
+el('oddsInfo').textContent=Object.keys(adv.odds||{}).length?'Сопоставлены только точные совпадения даты, лиги, команд и результата. '+(adv.odds_errors?.length?'Некоторые выгрузки недоступны: '+adv.odds_errors.length+'.':''):'Подтверждённых исторических котировок нет.';
+const fixtures=data.fixtures||{matches:[]}, f=el('fixture');
+fixtures.matches.forEach((m,i)=>f.add(new Option(m.date+' · '+m.home+' — '+m.away+' ('+m.league+')',String(i))));
+el('feed').textContent=fixtures.status==='ok'?'В календаре '+fixtures.matches.length+' матчей; выгрузка '+fixtures.as_of+'.'+(fixtures.unmapped?.length?' Не сопоставлено: '+fixtures.unmapped.length+'.':''):'Календарь не обновлён. Выбери команды вручную.';
+f.onchange=()=>{if(f.value==='')return;const m=fixtures.matches[Number(f.value)];el('league').value=m.league;init();el('h').value=m.home;el('a').value=m.away;calc()};
+el('notes').style.cssText='display:block;width:100%;margin-top:6px;font:inherit;border:1px solid #cad4db;border-radius:9px;padding:8px;';
+init()
 </script></html>

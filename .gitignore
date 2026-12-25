@@ -1,0 +1,5 @@
+/audit/
+/coverage/
+/forecast/
+/odds_cache/
+__pycache__/

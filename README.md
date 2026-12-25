@@ -41,3 +41,10 @@ predictions.csv contains monthly rolling out-of-time forecasts from August
 2023 using only scores before each month. Reported Brier scores (lower is
 better) compare with expanding league frequencies. No historical returns or
 advantage over bookmaker odds have been established.
+
+## IbraTIP 2 — дополнительные модели
+- XGBoost is trained without bookmaker prices, using rolling score/form, venue and rest features. Every same-day fixture uses only earlier dates. The holdout begins in August 2023, with quarterly refits and fixed hyperparameters. Dixon–Coles remains the score-grid model; XGBoost independently estimates 1X2, over/under 2.5 and BTTS. Disagreement is visible rather than hidden in an unvalidated blend.
+- For historical diagnostics, Football-Data average closing odds are matched on league, exact date, teams and outcome. Missing matches/odds are excluded and coverage is reported. The fixed, simulated threshold of 5% estimated edge is evaluated on out-of-time predictions, with one hypothetical unit per match/market. Results do not establish future profitability.
+- The refreshed calculator includes the Football-Data upcoming schedule. If the feed fails or a club cannot be mapped, the interface reports that. No automatic confirmed lineup feed exists; notes do not change model outputs. This is a research calculator, not a live odds feed or a bet execution tool.
+
+The Data audit workflow now refreshes daily. Open the latest successful run, download the **ibra-forecast** artifact, and extract **IbraTIP.html**. `validation.json` contains the historical comparison. The HTML is portable and works offline; it does not independently fetch new data.

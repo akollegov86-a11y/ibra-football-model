@@ -207,6 +207,11 @@ def run():
         current = group[group.day>=start]
         model.update(date=str(end.date()),teams=sorted(set(current.home)|set(current.away)))
         pack['leagues'][LEAGUES[lg]] = model
+    from advanced import extend
+    as_of = date.today() if args.refresh else (d.day.max() + pd.Timedelta(days=1)).date()
+    combined = extend(pack,d,test,as_of,args.refresh)
+    combined.to_csv(OUT/'predictions.csv',index=False)
+    (OUT/'validation.json').write_text(json.dumps(pack['advanced'],indent=2,allow_nan=False),encoding='utf-8')
     payload = json.dumps(pack,ensure_ascii=False,allow_nan=False)
     (OUT/'model.json').write_text(payload,encoding='utf-8')
     template = Path(__file__).with_name('calculator.html').read_text(encoding='utf-8')
