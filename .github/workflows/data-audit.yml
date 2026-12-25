@@ -15,6 +15,9 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,7 +41,7 @@ jobs:
         run: npm install --prefix /tmp/ibra-ui --no-audit --no-fund jsdom@26
       - name: Fit and test historical forecasts
         run: |
-          python -m pip install scipy "xgboost>=3,<4"
+          python -m pip install scipy scikit-learn "xgboost>=3,<4"
           python scripts/forecast.py
           python scripts/test_forecast.py
           NODE_PATH=/tmp/ibra-ui/node_modules node scripts/test_ui.cjs

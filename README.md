@@ -22,7 +22,7 @@ lineup checks, live odds or bet execution.
 
 To reproduce with an extracted audit artifact, use Python 3.11+ and run:
 
-    python -m pip install "pandas>=2.1" numpy scipy
+    python -m pip install "pandas>=2.1" numpy scipy scikit-learn "xgboost>=3,<4"
     python scripts/forecast.py
     python scripts/test_forecast.py
     python scripts/forecast.py --refresh
