@@ -10,9 +10,11 @@ function change(id,value){el(id).value=value;el(id).dispatchEvent(new w.Event('c
 assert.equal(d.querySelectorAll('#markets tr').length,15);
 assert.match(el('mode').textContent,/\d+:\d+/);
 assert.equal(d.querySelectorAll('#xbReport tr').length,3);
+assert.ok(el('lineupFeed'));assert.ok(el('lineupsPanel'));
 if(el('fixture').options.length>1){
   change('fixture','0');
   const first=el('h').value,second=el('a').value;
+  assert.ok(el('lineupsPanel').textContent.length>0);
   assert.notEqual(first,second);
   change('pick','ТБ 2,5');
   if(!el('importPrice').disabled){

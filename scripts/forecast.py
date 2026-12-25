@@ -215,7 +215,9 @@ def run():
     payload = json.dumps(pack,ensure_ascii=False,allow_nan=False)
     (OUT/'model.json').write_text(payload,encoding='utf-8')
     template = Path(__file__).with_name('calculator.html').read_text(encoding='utf-8')
-    (OUT/'IbraTIP.html').write_text(template.replace('__DATA__',payload.replace('<',r'\u003c')),encoding='utf-8')
+    lineups_file=Path('live/lineups.json')
+    snapshot=lineups_file.read_text(encoding='utf-8') if args.refresh and lineups_file.exists() else '{"schema":1,"matches":[]}'
+    (OUT/'IbraTIP.html').write_text(template.replace('__DATA__',payload.replace('<',r'\u003c')).replace('__LINEUPS__',snapshot.replace('<',r'\u003c')),encoding='utf-8')
     if 'GITHUB_STEP_SUMMARY' in os.environ:
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
             print('## IbraTIP',len(test),'out-of-time predictions',file=f)

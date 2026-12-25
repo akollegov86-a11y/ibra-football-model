@@ -11,12 +11,16 @@
 <div class="row teams"><label>Хозяева<select id="h"></select></label><button id="swap" aria-label="Поменять команды">⇄</button><label>Гости<select id="a"></select></label></div>
 <div class="score">Самый вероятный счёт<strong id="mode"></strong><div id="rates"></div></div>
 <table><thead><tr><th>Рынок · 90 мин</th><th>Диксон–Коулз</th><th>XGBoost</th><th>Честный кэф. ДК</th></tr></thead><tbody id="markets"></tbody></table></section>
-<section><h2>Составы и обстоятельства</h2><p>Автоматического подтверждения составов пока нет. Прогнозы выше рассчитаны по прошлым результатам, а не по сегодняшним игрокам.</p><label>Фактические источники и обстоятельства (для заметок)<textarea id="notes" rows="3" placeholder="Официальный состав, второй источник, травмы, ротация, календарь..."></textarea></label><small>Заметки не меняют вероятность модели. Неизвестный состав не считается подтверждённым.</small></section>
+<section><h2>Составы, травмы и дисквалификации</h2>
+<div class="row"><p id="lineupFeed" aria-live="polite"></p><button id="refreshLineups" style="font-size:14px;flex-shrink:0" type="button">Обновить</button></div>
+<div id="lineupsPanel"></div><p id="lineupSources"></p>
+<small>Роль игрока оценивается по числу стартов (если доступны) или доле минут команды в текущем чемпионате: от 60% — основа, от 25% — ротация, менее 25% — резерв по участию. При недостатке данных — неизвестно. Это оценка использования, не качества игрока. Источники могут запаздывать. Составы не изменяют статистические вероятности автоматически.</small><label>Фактические источники и обстоятельства (для заметок)<textarea id="notes" rows="3" placeholder="Официальный состав, второй источник, травмы, ротация, календарь..."></textarea></label><small>Заметки не меняют вероятность модели. Неизвестный состав не считается подтверждённым.</small></section>
 <section><h2>Сравнение с линией</h2><div class="row"><label>Рынок<select id="pick"></select></label><label>Коэффициент БК<input id="price" inputmode="decimal" placeholder="Например, 1,80"></label></div><button id="importPrice" type="button" style="font-size:14px;margin-top:10px">Взять среднюю цену из календаря</button><small id="lineInfo" style="display:block;margin-top:6px"></small><div id="ev" aria-live="polite"></div></section>
 <section><details><summary>Как проверялась модель</summary><p id="info"></p><table><thead><tr><th>Ошибка Брайера</th><th>Модель</th><th>Частоты лиги</th></tr></thead><tbody id="report"></tbody></table><p>Чем меньше ошибка, тем лучше. Для исходов суммируются ошибки всех трёх классов. XGBoost обучается отдельно на форме, забитых и пропущенных голах, домашних/гостевых показателях и днях отдыха.</p><h2>XGBoost: проверка на тех же матчах</h2><table><thead><tr><th>Рынок</th><th>ДК</th><th>XGB</th><th>Частоты лиги</th></tr></thead><tbody id="xbReport"></tbody></table><h2>Проверка исторических котировок</h2><p id="oddsInfo"></p><table><thead><tr><th>Рынок / модель</th><th>Матчей с ценой</th><th>Выборов</th><th>Условный ROI</th></tr></thead><tbody id="oddsReport"></tbody></table><small>Средние закрывающие котировки Football-Data. Фиксированный эксперимент: одна позиция на матч и рынок, расчётное ожидание ≥5%, одна условная единица. Это не доказательство будущей доходности или доступной цены.</small></details></section>
 <footer>Модель использует счёт прошлых игр и домашнее поле. Оценки голов не являются xG по ударам. Составы, травмы, мотивация и календарь не учтены. Для новичков лиги мало данных. Только для исследования. Модели независимы от букмекерской линии. Коэффициенты и заметки не влияют на обученные параметры.</footer></main>
 <script>
 const data=__DATA__;
+let lineupSnapshot=__LINEUPS__;
 const el=id=>document.getElementById(id),fmt=(n,d=2)=>n.toFixed(d).replace('.',','),pct=x=>fmt(100*x,1)+'%';
 const labels=['П1','Ничья','П2','ТБ 1,5','ТМ 1,5','ТБ 2,5','ТМ 2,5','ТБ 3,5','ТМ 3,5','Обе забьют','ОЗ — нет','ИТБ1 1,5','ИТМ1 1,5','ИТБ2 1,5','ИТМ2 1,5'];
 let probs=[],xbProbs=[],notesKey="",notesByMatch={};
@@ -51,7 +55,7 @@ function calc(){
  el('markets').replaceChildren();probs.forEach((p,i)=>row('markets',[labels[i],pct(p),Number.isFinite(xbProbs[i])?pct(xbProbs[i]):'—',p>0?fmt(1/p):'—']));
  el('price').value='';
  let key=[el('league').value,h,a].join('|');if(notesKey!==key){if(notesKey)notesByMatch[notesKey]=el('notes').value;notesKey=key;el('notes').value=notesByMatch[key]||''}
- compare();
+ compare();renderLineups();
 }
 function init(){
  let m=data.leagues[el('league').value];
@@ -70,10 +74,71 @@ const adv=data.advanced||{}, russ={'1X2':'П1 / Х / П2',over25:'ТБ 2,5',btts
 Object.entries(adv.brier||{}).forEach(([k,v])=>row('xbReport',[russ[k],fmt(v.DC,4),fmt(v.XGB,4),fmt(v.league,4)]));
 Object.entries(adv.odds||{}).forEach(([k,v])=>['DC','XGB'].forEach(t=>row('oddsReport',[russ[k]+' / '+t,v.matched,v[t].n,v[t].roi===null?'—':pct(v[t].roi)])));
 el('oddsInfo').textContent=Object.keys(adv.odds||{}).length?'Сопоставлены только точные совпадения даты, лиги, команд и результата. '+(adv.odds_errors?.length?'Некоторые выгрузки недоступны: '+adv.odds_errors.length+'.':''):'Подтверждённых исторических котировок нет.';
+const lineupLabels={confirmed_2:'Сверен по двум источникам',confirmed_1:'Опубликован одним источником',predicted:'ПРОГНОЗ, не подтверждён',conflict:'Источники расходятся',unknown:'Не опубликован / нет данных'};
+const lossLabels={confirmed_2:'Сходятся ≥2 источника',single_source:'Один источник',conflict:'Расхождение'};
+const typeLabels={injury:'Травма',suspension:'Дисквалификация',doubtful:'Под вопросом',other:'Другое отсутствие',available:'Доступен',unknown:'Неизвестно'};
+const roleLabels={core:'основа',rotation:'ротация',reserve:'резерв по участию',unknown:'роль неизвестна'};
+const node=(tag,txt,parent)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(parent)parent.append(n);return n};
+function renderLineups(){
+ const panel=el('lineupsPanel'),src=el('lineupSources');panel.replaceChildren();src.replaceChildren();
+ const stamp=lineupSnapshot?.checked_at,age=stamp?(Date.now()-new Date(stamp).getTime())/60000:Infinity;
+ const stale=!Number.isFinite(age)||age>120||age<-10;
+ el('lineupFeed').textContent=stamp?'Последняя проверка: '+new Date(stamp).toLocaleString('ru-RU')+(stale?' · данные устарели':''):'Нет сохранённой проверки. Обнови при подключении к сети.';
+ const league=el('league').value,h=el('h').value,a=el('a').value;
+ const candidates=(lineupSnapshot?.matches||[]).filter(m=>m.league===league&&m.home===h&&m.away===a);
+ const fi=el('fixture').value;
+ const match=fi!==''?candidates.find(m=>m.date===data.fixtures.matches[Number(fi)]?.date):candidates.length===1?candidates[0]:null;
+ if(!match){node('p','Для этой пары нет проверяемого ближайшего матча. Выбери встречу из календаря.',panel);return;}
+ node('p',match.date+' · '+match.home+' — '+match.away+(stale?' · архивный снимок, не текущий статус':''),panel);
+ for(const side of ['home','away']){
+  const info=match.teams?.[side];if(!info)continue;
+  const box=node('div',undefined,panel);box.style.cssText='border:1px solid #d6e1e4;border-radius:12px;padding:12px;margin:10px 0';
+  node('h3',match[side]+' · '+(info.formation||'схема неизвестна'),box);
+  const b=node('b',lineupLabels[info.lineup_status]||'Нет данных',box);
+  b.style.color=info.lineup_status==='confirmed_2'&&!stale?'#007361':info.lineup_status==='conflict'?'#b91c1c':'#8a5700';
+  node('p','FotMob: '+(info.fot_mode==='published'?'опубликован':info.fot_mode==='predicted'?'прогноз':'нет')+'; ESPN: '+(info.espn_mode==='published'?'опубликован':'нет'),box);
+  const playerText=p=>p.name+' · '+(roleLabels[p.role]||'роль неизвестна')+(p.starts!=null?' · стартов '+p.starts+'/'+p.games:p.minutes!=null?' · '+p.minutes+' мин.':'');
+  if(info.starters?.length){node('h4',info.lineup_status==='predicted'?'Предполагаемые 11':'Опубликованный старт',box);let list=node('ol',undefined,box);info.starters.forEach(p=>node('li',playerText(p),list));}
+  if(info.lineup_status==='conflict'){const detail=node('p','FotMob: '+info.fot_starters.join(', ')+' | ESPN: '+info.espn_starters.join(', '),box);detail.style.color='#b91c1c'}
+  if(info.bench?.length){let ds=node('details',undefined,box);node('summary','Скамейка ('+info.bench.length+')',ds);let ul=node('ul',undefined,ds);info.bench.forEach(p=>node('li',playerText(p),ul));}
+  node('h4','Потери и сомнения',box);
+  if(!info.losses?.length)node('p','Нет опубликованных совпадений. Это не означает, что все здоровы.',box);
+  for(const p of info.losses||[]){const q=node('div',undefined,box);q.style.cssText='border-top:1px solid #d6e1e4;padding:6px 0';
+   node('b',playerText(p)+' · '+(lossLabels[p.status]||'Не проверено'),q);
+   node('div',p.evidence.map(e=>e.source+': '+(typeLabels[e.type]||e.type)+(e.detail?' ('+e.detail+')':'')+(e.return?' · '+e.return:'')).join(' | '),q);
+  }
+ }
+ for(const [name,url] of Object.entries(match.sources||{})){
+  try{const u=new URL(url);if(u.protocol!=='https:'||!['www.fotmob.com','www.espn.com','fantasy.premierleague.com','www.samsports.io'].includes(u.hostname))continue;const a=node('a',name,src);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';src.append(' · ')}catch{}
+ }
+ if(match.errors?.length||lineupSnapshot.errors?.length)node('small','Некоторые источники недоступны или не сопоставлены: '+[...(match.errors||[]),...(lineupSnapshot.errors||[])].join('; '),panel);
+}
+async function refreshLineups(){
+ if(typeof fetch!=='function')return;
+ try{
+  const response=await fetch('https://raw.githubusercontent.com/akollegov86-a11y/ibra-football-model/main/live/lineups.json?t='+Date.now(),{cache:'no-store'});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const snapshot=await response.json();
+  if(snapshot.schema!==1||!Array.isArray(snapshot.matches)||!Number.isFinite(Date.parse(snapshot.checked_at)))throw Error('Неверный формат');
+  if(!lineupSnapshot?.checked_at||Date.parse(snapshot.checked_at)>=Date.parse(lineupSnapshot.checked_at))lineupSnapshot=snapshot;
+  syncLiveFixtures();renderLineups();
+ }catch(e){renderLineups();el('lineupFeed').textContent+=' · Не удалось обновить: '+e.message}
+}
+el('refreshLineups').onclick=refreshLineups;
+
 const fixtures=data.fixtures||{matches:[]}, f=el('fixture');
 fixtures.matches.forEach((m,i)=>f.add(new Option(m.date+' · '+m.home+' — '+m.away+' ('+m.league+')',String(i))));
+function syncLiveFixtures(){
+ for(const m of lineupSnapshot?.matches||[]){
+  const model=data.leagues[m.league];if(!model||!model.teams.includes(m.home)||!model.teams.includes(m.away))continue;
+  if(fixtures.matches.some(x=>x.league===m.league&&x.date===m.date&&x.home===m.home&&x.away===m.away))continue;
+  let i=fixtures.matches.length;fixtures.matches.push({date:m.date,league:m.league,home:m.home,away:m.away});
+  f.add(new Option(m.date+' · '+m.home+' — '+m.away+' ('+m.league+')',String(i)));
+ }
+}
+syncLiveFixtures();
 el('feed').textContent=fixtures.status==='ok'?'В календаре '+fixtures.matches.length+' матчей; выгрузка '+fixtures.as_of+'.'+(fixtures.unmapped?.length?' Не сопоставлено: '+fixtures.unmapped.length+'.':''):'Календарь не обновлён. Выбери команды вручную.';
 f.onchange=()=>{if(f.value==='')return;const m=fixtures.matches[Number(f.value)];el('league').value=m.league;init();el('h').value=m.home;el('a').value=m.away;calc()};
 el('notes').style.cssText='display:block;width:100%;margin-top:6px;font:inherit;border:1px solid #cad4db;border-radius:9px;padding:8px;';
-init()
+init();if(typeof fetch==='function'){refreshLineups();setInterval(refreshLineups,5*60*1000)}
 </script></html>

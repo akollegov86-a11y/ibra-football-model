@@ -4,6 +4,7 @@ name: Data audit
 on:
   push:
     branches: [main]
+    paths-ignore: ['live/**']
   workflow_dispatch:
   schedule:
     - cron: "17 4 * * *"

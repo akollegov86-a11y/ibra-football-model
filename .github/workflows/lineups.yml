@@ -1,0 +1,48 @@
+name: Lineups and availability
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/lineups.py
+      - scripts/test_lineups.py
+      - .github/workflows/lineups.yml
+  workflow_dispatch:
+  schedule:
+    - cron: "7,37 * * * *"
+permissions:
+  contents: write
+concurrency:
+  group: ibra-lineup-feed
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test lineup reconciliation
+        run: python scripts/test_lineups.py
+      - name: Fetch match evidence
+        run: |
+          mkdir -p live
+          python scripts/lineups.py --output live/lineups.json
+      - name: Publish snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add live/lineups.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh public lineup evidence"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ibra-lineups
+          path: live/lineups.json
+          retention-days: 7
